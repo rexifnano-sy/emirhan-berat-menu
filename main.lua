@@ -1,4 +1,3 @@
-# emirhan-berat-menu
 print("BOOT_OK")
 
 local P, R, U, RS, TS, CG, VIM =
