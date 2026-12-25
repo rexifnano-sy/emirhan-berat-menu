@@ -110,11 +110,12 @@ local C = {
 	SkipSpd = true,
 	Walk = 22,
 	Cap = 36,
-	AimR = 120,
+	AimR = 160,
 	MagR = 150,
-	Smooth = 4,
+	Smooth = 2,
 	Team = false,
 	Esp = false,
+	EspForceFallback = true,
 	Skel = false,
 	Box = false,
 	Tag = false,
@@ -163,22 +164,6 @@ gr.Color = ColorSequence.new({
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 22, 46)),
 })
 gr.Parent = Bg
-
-local rng, stars = Random.new(20261221), {}
-for i = 1, 60 do
-	local s = Instance.new("Frame")
-	local sz = rng:NextInteger(2, 4)
-	local x, y = rng:NextNumber(.02, .98), rng:NextNumber(.02, .98)
-	s.Size = UDim2.new(0, sz, 0, sz)
-	s.Position = UDim2.new(x, 0, y, 0)
-	s.BackgroundColor3 = i % 5 == 0 and Color3.fromRGB(120, 225, 255) or Color3.fromRGB(245, 248, 255)
-	s.BackgroundTransparency = rng:NextNumber(.05, .55)
-	s.BorderSizePixel = 0
-	s.ZIndex = 21
-	s.Parent = Bg
-	rnd(s, 999)
-	stars[i] = { s, x, y, rng:NextNumber(.01, .032), rng:NextNumber(0, math.pi * 2) }
-end
 
 local Top = Instance.new("Frame")
 Top.Size = UDim2.new(1, 0, 0, 44)
@@ -272,14 +257,7 @@ Tog.MouseButton1Click:Connect(function() setMenu(not C.Menu) end)
 Re.MouseButton1Click:Connect(function() setMenu(true) end)
 
 local tabNames = { "AIM", "ESP", "TP", "KILL", "SPEED", "BALL" }
-local tabHeights = {
-	AIM = 460,
-	ESP = 330,
-	TP = 452,
-	KILL = 590,
-	SPEED = 240,
-	BALL = 270,
-}
+local tabHeights = { AIM = 460, ESP = 380, TP = 452, KILL = 590, SPEED = 240, BALL = 270 }
 
 local tabs, pages = {}, {}
 for i, name in ipairs(tabNames) do
@@ -425,12 +403,13 @@ tog(A, 360, "Tek Atma (One-Shot)", "OneShot")
 tog(A, 404, "Ragdoll / Düşmüş Hedefi Atla", "SkipRag")
 
 tog(E, 8, "ESP Açma / Kapama", "Esp")
-tog(E, 52, "Skeleton ESP", "Skel")
-tog(E, 96, "Box ESP", "Box")
-tog(E, 140, "İsim ve Mesafe", "Tag")
-tog(E, 184, "Line / Tracer ESP", "Line")
-syncFly = tog(E, 228, "Araba İçi Fly [F]", "Fly")
-adj(E, 272, "Araba Fly Hızı", "FlyS", 25, 40, 400)
+tog(E, 52, "FPS 3D/Billboard Yedek", "EspForceFallback")
+tog(E, 96, "Skeleton ESP", "Skel")
+tog(E, 140, "Box ESP", "Box")
+tog(E, 184, "İsim ve Mesafe", "Tag")
+tog(E, 228, "Line / Tracer ESP", "Line")
+syncFly = tog(E, 272, "Araba İçi Fly [F]", "Fly")
+adj(E, 316, "Araba Fly Hızı", "FlyS", 25, 40, 400)
 
 local tpLbl = Instance.new("TextLabel")
 tpLbl.Size = UDim2.new(1, -16, 0, 28)
@@ -715,8 +694,8 @@ local function pickNextTpAuraTarget(exclude)
 	end
 	if origin then
 		table.sort(list, function(a, b)
-			local ra = a.Character and a.Character:FindFirstChild("HumanoidRootPart")
-			local rb = b.Character and b.Character:FindFirstChild("HumanoidRootPart")
+			local ra = a.Character and (a.Character:FindFirstChild("HumanoidRootPart") or a.Character:FindFirstChildWhichIsA("BasePart"))
+			local rb = b.Character and (b.Character:FindFirstChild("HumanoidRootPart") or b.Character:FindFirstChildWhichIsA("BasePart"))
 			local da = ra and (ra.Position - origin).Magnitude or math.huge
 			local db = rb and (rb.Position - origin).Magnitude or math.huge
 			return da < db
@@ -736,7 +715,7 @@ local function handleTpAuraKey()
 			tpAuraActive = true
 			if syncTpAura then syncTpAura() end
 			updateStopBtn()
-			rebuild()
+			if rebuild then rebuild() end
 		else
 			tpAuraTarget = nil
 			tpAuraActive = false
@@ -756,7 +735,7 @@ local function handleTpAuraKey()
 	tpAuraActive = true
 	if syncTpAura then syncTpAura() end
 	updateStopBtn()
-	rebuild()
+	if rebuild then rebuild() end
 end
 
 local function findTrackedBall(rootPos)
@@ -785,9 +764,7 @@ end
 
 local function triggerParry()
 	local now = os.clock()
-	if (now - lastParryAt) < C.ParryCd then
-		return
-	end
+	if (now - lastParryAt) < C.ParryCd then return end
 	lastParryAt = now
 	if VIM then
 		pcall(function()
@@ -799,9 +776,7 @@ local function triggerParry()
 	elseif typeof(keypress) == "function" and typeof(keyrelease) == "function" then
 		pcall(function()
 			keypress(0x46)
-			task.delay(0.03, function()
-				pcall(keyrelease, 0x46)
-			end)
+			task.delay(0.03, function() pcall(keyrelease, 0x46) end)
 		end)
 	end
 end
@@ -815,29 +790,24 @@ local function stepAutoParry()
 		ballStatusLbl.Text = "Top: Karakter yok | Parry Tuşu: " .. parryKey.Name
 		return
 	end
-
 	local ball, dist = findTrackedBall(root.Position)
 	if not ball then
 		lastBallPos = nil
 		ballStatusLbl.Text = "Top: Bulunamadı | Parry Tuşu: " .. parryKey.Name
 		return
 	end
-
 	local now = os.clock()
 	local pos = ball.Position
 	local vel = ball.AssemblyLinearVelocity
 	if vel.Magnitude < 1 and lastBallPos and lastBallTime and (now - lastBallTime) > 0 then
 		vel = (pos - lastBallPos) / (now - lastBallTime)
 	end
-	lastBallPos = pos
-	lastBallTime = now
-
+	lastBallPos, lastBallTime = pos, now
 	local speed = vel.Magnitude
 	local toPlayer = root.Position - pos
 	local aimDot = (dist > 0.05 and speed > 1) and toPlayer.Unit:Dot(vel.Unit) or -1
 	local tti = speed > 1 and (dist / speed) or math.huge
 	local window = (C.ParryPad / math.max(speed, 1)) + (C.ParryPingMs / 1000)
-
 	ballStatusLbl.Text = ("Top: %.0f stud | %.0f u/s | Parry: %s"):format(dist, speed, parryKey.Name)
 	if C.AutoParry and aimDot >= 0.72 and speed >= 5 and tti <= window then
 		triggerParry()
@@ -854,7 +824,6 @@ U.InputBegan:Connect(function(i, gp)
 		end
 		return
 	end
-	if gp then return end
 	if i.KeyCode == Enum.KeyCode.RightShift then
 		setMenu(not C.Menu)
 	elseif i.KeyCode == Enum.KeyCode.F then
@@ -869,8 +838,8 @@ end)
 
 local AIM_CFG = {
 	aimParts = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" },
-	raycastCheck = true,
-	maxAimDeltaPerSec = 24,
+	raycastCheck = false,
+	maxAimDeltaPerSec = 45,
 	stickSec = .35,
 	leadFactor = .12,
 	trigCooldown = .11,
@@ -885,7 +854,7 @@ local function getAimPart(ch)
 		local part = ch:FindFirstChild(name)
 		if part and part:IsA("BasePart") then return part end
 	end
-	return nil
+	return ch:FindFirstChildWhichIsA("BasePart")
 end
 
 local function isTargetVisible(cam, part, localChar, targetChar)
@@ -927,7 +896,7 @@ local function fovTarget(rad, now)
 		local pt = getAimPart(ch)
 		if pt then
 			local sp, ok = cam:WorldToViewportPoint(pt.Position)
-			if ok and sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= rad * 1.25 and isTargetVisible(cam, pt, localChar, ch) then
+			if ok and sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - center).Magnitude <= rad * 1.4 and isTargetVisible(cam, pt, localChar, ch) then
 				return pt, ch
 			end
 		end
@@ -971,12 +940,18 @@ local function stepAimbot(cam, dt, now)
 	if (targetPos - origin).Magnitude < 1e-3 then return end
 	local desired = CFrame.lookAt(origin, targetPos)
 	local smooth = tonumber(C.Smooth) or 0
-	if smooth <= 0 then
-		cam.CFrame = desired
-		return
+	local nextCf = smooth <= 0 and desired or cam.CFrame:Lerp(desired, math.clamp(dt * math.clamp(AIM_CFG.maxAimDeltaPerSec / math.max(smooth * .35, 0.35), 4, 90), 0, 1))
+	cam.CFrame = nextCf
+
+	if typeof(mousemoverel) == "function" then
+		local sp = cam:WorldToViewportPoint(targetPos)
+		local vp = cam.ViewportSize
+		local dx = (sp.X - vp.X * .5) * 0.15
+		local dy = (sp.Y - vp.Y * .5) * 0.15
+		if math.abs(dx) > 1 or math.abs(dy) > 1 then
+			pcall(mousemoverel, dx, dy)
+		end
 	end
-	local rate = math.clamp(AIM_CFG.maxAimDeltaPerSec / math.max(smooth * .35, 0.35), 2, 65)
-	cam.CFrame = cam.CFrame:Lerp(desired, math.clamp(dt * rate, 0, 1))
 end
 
 local function releaseTrigger()
@@ -999,7 +974,6 @@ local function stepTriggerbot(cam, now)
 	if trigDownUntil > 0 and now >= trigDownUntil then
 		releaseTrigger()
 	end
-
 	local pt, ch = fovTarget(math.max(C.TrigR, C.AimFov and C.AimR or C.TrigR), now)
 	if not pt or not ch then
 		trigPendingSince = nil
@@ -1015,13 +989,11 @@ local function stepTriggerbot(cam, now)
 		trigPendingSince = nil
 		return
 	end
-
 	trigPendingSince = trigPendingSince or now
 	local delaySec = (tonumber(C.TrigMs) or 70) / 1000
 	if (now - trigPendingSince) < delaySec or (now - lastTrigAt) < AIM_CFG.trigCooldown then
 		return
 	end
-
 	lastTrigAt = now
 	trigPendingSince = nil
 	if VIM then
@@ -1127,7 +1099,6 @@ task.spawn(function()
 			end
 		end
 		if C.AutoKill and selPlr then kill(selPlr) end
-
 		local tpStatus = lootBusy and "TP [H]: Loot Toplanıyor"
 			or ((tpAuraActive and tpAuraTarget)
 				and ("TP [H]: @" .. tpAuraTarget.Name)
@@ -1177,13 +1148,6 @@ R.RenderStepped:Connect(function(dt)
 	t += dt
 	syncFov()
 	stepAutoParry()
-	if Main.Visible then
-		for _, e in ipairs(stars) do
-			e[3] = (e[3] + dt * e[4]) % 1
-			e[1].Position = UDim2.new(e[2], 0, e[3], 0)
-			e[1].BackgroundTransparency = .1 + .55 * (.5 + .5 * math.sin(t * 2.4 + e[5]))
-		end
-	end
 
 	local cam = workspace.CurrentCamera
 	if cam then
@@ -1212,9 +1176,7 @@ R.RenderStepped:Connect(function(dt)
 				local sweepPos = lastTargetPos
 				tpAuraActive = false
 				if updateStopBtn then updateStopBtn() end
-				if sweepPos then
-					startLootSweep(sweepPos)
-				end
+				if sweepPos then startLootSweep(sweepPos) end
 			end
 		end
 
@@ -1227,31 +1189,6 @@ R.RenderStepped:Connect(function(dt)
 			elseif not (C.SkipSpd and rag(ch, h)) then
 				local sp = h.WalkSpeed + (math.min(C.Walk, C.Cap) - h.WalkSpeed) * math.clamp(dt * 10, 0, 1)
 				h.WalkSpeed = sp
-				if C.Vel and hrp and h.MoveDirection.Magnitude > .05 then
-					local v = hrp.AssemblyLinearVelocity
-					local b = Vector3.new(v.X, 0, v.Z):Lerp(Vector3.new(h.MoveDirection.X, 0, h.MoveDirection.Z).Unit * sp, math.clamp(dt * 8, 0, 1))
-					hrp.AssemblyLinearVelocity = Vector3.new(b.X, v.Y, b.Z)
-				end
-			end
-		end
-
-		if C.Fly then
-			local m = mover()
-			if m then
-				local spd = U:IsKeyDown(Enum.KeyCode.LeftShift) and math.max(C.FlyS * 1.8, C.FlyB) or C.FlyS
-				local d = Vector3.zero
-				if U:IsKeyDown(Enum.KeyCode.W) then d += cam.CFrame.LookVector end
-				if U:IsKeyDown(Enum.KeyCode.S) then d -= cam.CFrame.LookVector end
-				if U:IsKeyDown(Enum.KeyCode.D) then d += cam.CFrame.RightVector end
-				if U:IsKeyDown(Enum.KeyCode.A) then d -= cam.CFrame.RightVector end
-				if U:IsKeyDown(Enum.KeyCode.Space) then d += Vector3.yAxis end
-				if U:IsKeyDown(Enum.KeyCode.LeftControl) then d -= Vector3.yAxis end
-				m.AssemblyLinearVelocity = Vector3.zero
-				m.AssemblyAngularVelocity = Vector3.zero
-				if d.Magnitude > 0 then
-					local mv = d.Unit * spd * dt
-					m.CFrame = CFrame.lookAt(m.Position + mv, m.Position + mv + cam.CFrame.LookVector)
-				end
 			end
 		end
 
@@ -1263,142 +1200,14 @@ R.RenderStepped:Connect(function(dt)
 				local pc = p.Character
 				local ph = pc and pc:FindFirstChildOfClass("Humanoid")
 				local pr = pc and pc:FindFirstChild("HumanoidRootPart")
-				local hd = pc and pc:FindFirstChild("Head")
+				local hd = pc and (pc:FindFirstChild("Head") or pr)
 				local ok = C.Esp and pc and ph and ph.Health > 0 and pr and hd
 				local isFriendly = C.Team and lp.Team and p.Team and lp.Team == p.Team
 				local ratio = ph and ph.MaxHealth > 0 and (ph.Health / ph.MaxHealth) or 0
 				local accent = isFriendly and Color3.fromRGB(110, 220, 255) or hpColor(ratio)
 
-				if hasDraw then
-					esp[p] = esp[p] or {
-						boxBg = (function()
-							local s = Drawing.new("Square")
-							s.Thickness = 3
-							s.Filled = false
-							s.Transparency = .45
-							s.Color = Color3.fromRGB(5, 8, 18)
-							return s
-						end)(),
-						box = (function()
-							local s = Drawing.new("Square")
-							s.Thickness = 1.5
-							s.Filled = false
-							return s
-						end)(),
-						hpBg = (function()
-							local l = Drawing.new("Line")
-							l.Thickness = 4
-							l.Transparency = .65
-							l.Color = Color3.fromRGB(8, 12, 24)
-							return l
-						end)(),
-						hp = (function()
-							local l = Drawing.new("Line")
-							l.Thickness = 2
-							return l
-						end)(),
-						line = (function()
-							local l = Drawing.new("Line")
-							l.Thickness = 1.35
-							l.Transparency = .2
-							return l
-						end)(),
-						lbl = (function()
-							local x = Drawing.new("Text")
-							x.Size = 13
-							x.Center = true
-							x.Outline = true
-							x.Color = Color3.fromRGB(240, 246, 255)
-							return x
-						end)(),
-						b = (function()
-							local a = {}
-							for i = 1, 6 do
-								local l = Drawing.new("Line")
-								l.Thickness = 1.3
-								a[i] = l
-							end
-							return a
-						end)(),
-					}
-					local e = esp[p]
-					if not ok then
-						e.boxBg.Visible = false
-						e.box.Visible = false
-						e.hpBg.Visible = false
-						e.hp.Visible = false
-						e.line.Visible = false
-						e.lbl.Visible = false
-						for _, l in ipairs(e.b) do l.Visible = false end
-					else
-						local t2 = cam:WorldToViewportPoint(hd.Position + Vector3.new(0, .85, 0))
-						local b2 = cam:WorldToViewportPoint(pr.Position - Vector3.new(0, 3, 0))
-						local r2, rOk = cam:WorldToViewportPoint(pr.Position)
-						local dist = hrp and math.floor((pr.Position - hrp.Position).Magnitude) or 0
-
-						local showBox = C.Box and rOk
-						e.box.Visible = showBox
-						e.boxBg.Visible = showBox
-						e.hpBg.Visible = showBox
-						e.hp.Visible = showBox
-						if showBox then
-							local h2 = math.max(12, math.abs(b2.Y - t2.Y))
-							local w2 = h2 * .55
-							local pos = Vector2.new(r2.X - w2 * .5, t2.Y)
-							local sz = Vector2.new(w2, h2)
-							e.boxBg.Size = sz
-							e.boxBg.Position = pos
-							e.box.Size = sz
-							e.box.Position = pos
-							e.box.Color = accent
-
-							local barX = pos.X - 5
-							e.hpBg.From = Vector2.new(barX, pos.Y)
-							e.hpBg.To = Vector2.new(barX, pos.Y + h2)
-							e.hp.From = Vector2.new(barX, pos.Y + h2 * (1 - ratio))
-							e.hp.To = Vector2.new(barX, pos.Y + h2)
-							e.hp.Color = hpColor(ratio)
-						end
-
-						e.line.Visible = C.Line and rOk
-						if C.Line then
-							e.line.From = tracerOrigin
-							e.line.To = Vector2.new(r2.X, math.clamp(b2.Y, 0, vp.Y))
-							e.line.Color = accent
-						end
-
-						e.lbl.Visible = C.Tag and rOk
-						if C.Tag then
-							e.lbl.Text = ("%s [%dm] | %dHP"):format(p.DisplayName, dist, math.floor(ph.Health))
-							e.lbl.Position = Vector2.new(r2.X, t2.Y - 18)
-							e.lbl.Color = accent
-						end
-
-						local pairsList = {
-							{ "Head", "UpperTorso" },
-							{ "UpperTorso", "LowerTorso" },
-							{ "UpperTorso", "LeftUpperArm" },
-							{ "UpperTorso", "RightUpperArm" },
-							{ "LowerTorso", "LeftUpperLeg" },
-							{ "LowerTorso", "RightUpperLeg" },
-						}
-						for i, pair in ipairs(pairsList) do
-							local p0 = pc:FindFirstChild(pair[1]) or pc:FindFirstChild("Torso")
-							local p1 = pc:FindFirstChild(pair[2]) or pc:FindFirstChild("Torso")
-							local l = e.b[i]
-							if C.Skel and p0 and p1 then
-								local a, aO = cam:WorldToViewportPoint(p0.Position)
-								local b, bO = cam:WorldToViewportPoint(p1.Position)
-								l.From = Vector2.new(a.X, a.Y)
-								l.To = Vector2.new(b.X, b.Y)
-								l.Color = accent
-								l.Visible = aO and bO
-							else
-								l.Visible = false
-							end
-						end
-					end
-				else
+				local useFallback = (not hasDraw) or C.EspForceFallback
+				if useFallback then
 					fb[p] = fb[p] or (function()
 						local hGui = Instance.new("Highlight")
 						hGui.FillTransparency = .75
